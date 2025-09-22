@@ -1,4 +1,5 @@
 ```
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 #include <windows.h>
 #include <ole2.h>
 #include <exdisp.h>
