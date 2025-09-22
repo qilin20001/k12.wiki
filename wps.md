@@ -278,3 +278,151 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow)
     return 0;
 }
 ```
+```
+#include <windows.h>
+#include <comdef.h>
+#include <string>
+
+HWND g_hClientWnd = nullptr;
+HWND g_hWpsWnd = nullptr;
+IDispatch* g_pWpsApp = nullptr;
+std::wstring g_sMessage;
+
+// 检测 WPS COM 可用性
+bool CheckWpsCOM()
+{
+    HRESULT hr = CoInitialize(NULL);
+    if (FAILED(hr)) {
+        g_sMessage = L"初始化 COM 失败";
+        return false;
+    }
+
+    CLSID clsid;
+    hr = CLSIDFromProgID(L"kwps.Application", &clsid);
+    if (FAILED(hr)) {
+        g_sMessage = L"WPS COM 未注册。\n请安装完整 WPS 版本（非教育版）";
+        CoUninitialize();
+        return false;
+    }
+
+    hr = CoCreateInstance(clsid, NULL, CLSCTX_LOCAL_SERVER, IID_IDispatch, (void**)&g_pWpsApp);
+    if (FAILED(hr) || !g_pWpsApp) {
+        g_sMessage = L"WPS COM 对象无法创建。\n请检查 WPS 是否安装完整";
+        CoUninitialize();
+        return false;
+    }
+
+    // 设置可见
+    VARIANT x;
+    x.vt = VT_BOOL;
+    x.boolVal = VARIANT_TRUE;
+    DISPID dispid;
+    OLECHAR* name = (OLECHAR*)L"Visible";
+    g_pWpsApp->GetIDsOfNames(IID_NULL, &name, 1, LOCALE_USER_DEFAULT, &dispid);
+    DISPPARAMS dp = { &x, NULL, 1, 0 };
+    g_pWpsApp->Invoke(dispid, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &dp, NULL, NULL, NULL);
+
+    return true;
+}
+
+// 查找 WPS 窗口
+bool FindWpsWindow()
+{
+    Sleep(1000);
+    g_hWpsWnd = FindWindow(L"KWpsMainFrame", NULL);
+    if (!g_hWpsWnd) {
+        g_sMessage = L"WPS 窗口未找到或教育版不支持嵌入。\n请使用标准版 WPS";
+        return false;
+    }
+    return true;
+}
+
+// 嵌入 WPS
+void EmbedWps(HWND hWnd)
+{
+    if (!g_hWpsWnd) return;
+    SetParent(g_hWpsWnd, hWnd);
+    RECT rc;
+    GetClientRect(hWnd, &rc);
+    MoveWindow(g_hWpsWnd, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+}
+
+LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg) {
+    case WM_CREATE:
+    {
+        RECT rc;
+        GetClientRect(hWnd, &rc);
+
+        g_hClientWnd = CreateWindowEx(
+            0, L"STATIC", NULL,
+            WS_CHILD | WS_VISIBLE | WS_BORDER | SS_CENTER | SS_CENTERIMAGE,
+            10, 10, rc.right - 20, rc.bottom - 20,
+            hWnd, (HMENU)1001, GetModuleHandle(NULL), NULL);
+
+        // 启动检测并嵌入
+        if (CheckWpsCOM() && FindWpsWindow()) {
+            EmbedWps(g_hClientWnd);
+        } else {
+            // 如果不支持，显示提示文字
+            SetWindowText(g_hClientWnd, g_sMessage.c_str());
+        }
+    }
+    break;
+
+    case WM_SIZE:
+        if (g_hWpsWnd && g_hClientWnd) {
+            RECT rc;
+            GetClientRect(g_hClientWnd, &rc);
+            MoveWindow(g_hWpsWnd, 0, 0, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+        }
+        else if (g_hClientWnd) {
+            RECT rc;
+            GetClientRect(hWnd, &rc);
+            MoveWindow(g_hClientWnd, 10, 10, rc.right - 20, rc.bottom - 20, TRUE);
+        }
+        break;
+
+    case WM_DESTROY:
+        if (g_pWpsApp) g_pWpsApp->Release();
+        g_pWpsApp = nullptr;
+        CoUninitialize();
+        PostQuitMessage(0);
+        break;
+
+    default:
+        return DefWindowProc(hWnd, msg, wParam, lParam);
+    }
+    return 0;
+}
+
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow)
+{
+    const wchar_t CLASS_NAME[] = L"WPSMinimalDemo";
+
+    WNDCLASS wc = {};
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = hInstance;
+    wc.lpszClassName = CLASS_NAME;
+    RegisterClass(&wc);
+
+    HWND hWnd = CreateWindowEx(
+        0, CLASS_NAME, L"WPS 最小化嵌入 Demo",
+        WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CW_USEDEFAULT, 800, 600,
+        NULL, NULL, hInstance, NULL);
+
+    if (!hWnd) return 0;
+
+    ShowWindow(hWnd, nCmdShow);
+
+    MSG msg = {};
+    while (GetMessage(&msg, NULL, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+    }
+
+    return 0;
+}
+```
