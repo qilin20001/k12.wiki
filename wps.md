@@ -133,3 +133,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow)
     return 0;
 }
 ```
+```
+$wps = New-Object -ComObject "kwps.Application"
+```
